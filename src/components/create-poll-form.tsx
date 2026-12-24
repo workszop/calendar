@@ -37,7 +37,6 @@ export interface CreatePollFormController extends CreatePollFormValues {
   setDurationMinutes: (value: number) => void;
   setCreatorName: (value: string) => void;
   setCreatorEmail: (value: string) => void;
-  /** Reset every field while keeping this hook mounted. */
 }
 
 export interface CreatePollValidation {

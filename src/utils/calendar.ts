@@ -1,5 +1,6 @@
 import type { Poll, FinalizedSlot } from '../types';
 import { downloadTextFile, fileSafeName } from './download';
+import { pollShareUrl } from './links';
 
 // ─── Date headings ───
 // Intl formatting is the hot path of every grid render, so results are cached
@@ -225,7 +226,7 @@ export function generateGoogleCalendarUrl(poll: Poll, slot: FinalizedSlot): stri
 
   const title = encodeURIComponent(poll.title);
   const details = encodeURIComponent(
-    `${poll.description ? poll.description + '\n\n' : ''}Agreed via meet-me: ${window.location.href}\nConfirmed by: ${slot.confirmedBy}`
+    `${poll.description ? poll.description + '\n\n' : ''}Agreed via meet-me: ${pollShareUrl(poll.id)}\nConfirmed by: ${slot.confirmedBy}`
   );
   const location = encodeURIComponent(poll.location || '');
   const zone = isValidTimeZone(poll.timezone) ? `&ctz=${encodeURIComponent(poll.timezone)}` : '';
@@ -242,7 +243,7 @@ export function generateOutlookUrl(poll: Poll, slot: FinalizedSlot): string {
     subject: poll.title,
     startdt: iso[0],
     enddt: iso[1],
-    body: `${poll.description || ''}\n\nAgreed timing poll: ${window.location.href}`,
+    body: `${poll.description || ''}\n\nAgreed timing poll: ${pollShareUrl(poll.id)}`,
     location: poll.location || '',
   });
 

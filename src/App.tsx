@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import confetti from 'canvas-confetti';
 import { AlertCircle, Award, CalendarPlus, Clock, Grid, MapPin, PenLine, Trash2, Users } from 'lucide-react';
 import type { Poll, PollSummary, SlotStatus } from './types';
 import { Header } from './components/Header';
@@ -108,6 +107,16 @@ async function readError(res: Response, fallback: string): Promise<ApiError> {
     // Empty or non-JSON body: use the generic message.
   }
   return new ApiError(res.status, res.status === 429 ? RATE_LIMIT_MESSAGE : fallback);
+}
+
+/** Loaded on first use: only an organizer who locks a time ever needs it. */
+async function celebrate(): Promise<void> {
+  try {
+    const { default: confetti } = await import('canvas-confetti');
+    await confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 }, colors: EDULAB_CONFETTI });
+  } catch {
+    // Decoration only: the time is locked either way.
+  }
 }
 
 // ─── API requests ───
@@ -792,7 +801,7 @@ export default function App() {
       });
       if (!shown) return;
       showToast('Meeting time locked');
-      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 }, colors: EDULAB_CONFETTI });
+      void celebrate();
     } catch (err) {
       if (!isPollGoneError(err)) showToast(errorMessage(err, 'Error locking time'));
     } finally {
@@ -900,6 +909,8 @@ export default function App() {
     setOrganizerCode(pollId, code);
     touchPoll(pollId);
     setAccessVersion((version) => version + 1);
+    // Another poll was opened meanwhile: its own verdict must not be replaced.
+    if (activePollIdRef.current !== pollId) return true;
     setOrganizerCheck({ pollId, state: 'organizer' });
     setOrganizerNotice(null);
     showToast('Organizer tools unlocked');
@@ -937,6 +948,17 @@ export default function App() {
   // ─── Render ───
 
   const poll = activePoll;
+  // Counted once per poll version, not on every toast or tab change.
+  const availableCounts = useMemo(
+    () =>
+      new Map(
+        activePoll?.participants.map((participant) => [
+          participant.id,
+          Object.values(participant.availability).filter((status) => status === 'available' || status === 'preferred').length,
+        ])
+      ),
+    [activePoll]
+  );
   const organizerCode = poll ? getOrganizerCode(poll.id) : undefined;
   const organizerState: OrganizerState = !poll
     ? 'visitor'
@@ -1102,9 +1124,7 @@ export default function App() {
           {poll.participants.length > 0 ? (
             <div className="d-shell-participants">
               {poll.participants.map((participant) => {
-                const availableSlotsCount = Object.values(participant.availability).filter(
-                  (status) => status === 'available' || status === 'preferred'
-                ).length;
+                const availableSlotsCount = availableCounts.get(participant.id) ?? 0;
                 return (
                   <div key={participant.id} className="d-shell-participant">
                     <div>

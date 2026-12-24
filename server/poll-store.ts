@@ -93,14 +93,13 @@ export function pollBytes(poll: Poll): number {
   return encodedPollBytes(encodePoll(poll));
 }
 
-/** Throws PollTooLargeError when the encoded poll may not be stored. */
-export function assertEncodedPollSize(encoded: unknown): void {
-  if (encodedPollBytes(encoded) > MAX_POLL_BYTES) throw new PollTooLargeError();
+function assertStoredSize(bytes: number): void {
+  if (bytes > MAX_POLL_BYTES) throw new PollTooLargeError();
 }
 
-/** Throws PollTooLargeError when the poll may not be stored. */
-export function assertPollSize(poll: Poll): void {
-  assertEncodedPollSize(encodePoll(poll));
+/** Throws PollTooLargeError when the encoded poll may not be stored. */
+export function assertEncodedPollSize(encoded: unknown): void {
+  assertStoredSize(encodedPollBytes(encoded));
 }
 
 /** Whether two polls store as the same record. */
@@ -135,6 +134,9 @@ export function readStoredPoll(id: string, data: unknown): Poll {
 export function createFilePollStore(dataFile: string): PollStore {
   let cache: { polls: Poll[]; unreadable: unknown[] } | null = null;
   let cacheStamp = "";
+  // Cached polls are never mutated, only replaced, so each one's stored text can
+  // be reused: a write serialises the poll it changed, not every poll in the file.
+  const storedText = new WeakMap<Poll, string>();
   let queue: Promise<unknown> = Promise.resolve();
 
   function ensureDataFile() {
@@ -182,10 +184,29 @@ export function createFilePollStore(dataFile: string): PollStore {
 
   const readPolls = () => readAll().polls;
 
+  /** One poll as compact JSON in the storage format. */
+  function serialize(poll: Poll): string {
+    let text = storedText.get(poll);
+    if (text === undefined) {
+      text = JSON.stringify(encodePoll(poll));
+      storedText.set(poll, text);
+    }
+    return text;
+  }
+
+  /** The store's own copy of a poll about to be written. Throws PollTooLargeError when it may not be stored. */
+  function toStored(poll: Poll): Poll {
+    const stored = structuredClone(poll);
+    assertStoredSize(Buffer.byteLength(serialize(stored), "utf8"));
+    return stored;
+  }
+
   function savePolls(polls: Poll[]) {
     const { unreadable } = readAll();
     const tempFile = `${dataFile}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify([...polls.map(encodePoll), ...unreadable], null, 2), "utf-8");
+    // Still one JSON array, with one poll per line.
+    const entries = [...polls.map(serialize), ...unreadable.map((entry) => JSON.stringify(entry))];
+    fs.writeFileSync(tempFile, `[\n${entries.join(",\n")}\n]\n`, "utf-8");
     fs.renameSync(tempFile, dataFile);
     // Publish the new state only once it is durable on disk.
     cache = { polls, unreadable };
@@ -220,8 +241,7 @@ export function createFilePollStore(dataFile: string): PollStore {
       const polls = readPolls();
       const existing = polls.find((candidate) => candidate.id === poll.id);
       if (existing) return samePoll(existing, poll);
-      assertPollSize(poll);
-      savePolls([structuredClone(poll), ...polls]);
+      savePolls([toStored(poll), ...polls]);
       return true;
     });
   }
@@ -235,10 +255,9 @@ export function createFilePollStore(dataFile: string): PollStore {
       const draft = structuredClone(polls[index]);
       const result = fn(draft);
       if (result === null || result === undefined) return null;
-      assertPollSize(draft);
       const next = [...polls];
       // The caller keeps the draft (and results pointing into it); the cache gets its own copy.
-      next[index] = structuredClone(draft);
+      next[index] = toStored(draft);
       savePolls(next);
       return result;
     });

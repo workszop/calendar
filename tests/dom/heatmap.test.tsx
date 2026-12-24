@@ -38,6 +38,16 @@ function makePoll(overrides: Partial<Poll> = {}): Poll {
 }
 
 describe('HeatmapGrid finalization control', () => {
+  it('shows Everyone as selected when the filtered participant is gone', () => {
+    render(h(HeatmapGrid, {
+      poll: makePoll(),
+      gridInterval: 30,
+      activeParticipantFilter: 'removed',
+      onSelectParticipantFilter: () => {},
+    }));
+    expect(document.getElementById('filter-everyone-btn')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('publishes grouped calendar surfaces with decorative icons without changing labels', () => {
     render(h(HeatmapGrid, {
       poll: makePoll(),

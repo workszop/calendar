@@ -199,6 +199,34 @@ describe('organizer access', () => {
     );
   });
 
+  it('keeps the tools of the poll now open when an unlock of an earlier poll answers late', async () => {
+    localStorage.setItem('timesync_organizer_codes', JSON.stringify({ p2: 'code-2' }));
+    const polls: Record<string, Poll> = { p1: makePoll(), p2: makePoll({ id: 'p2', title: 'Second' }) };
+    let answerUnlock!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/polls/p1/access') return new Promise<Response>((resolve) => { answerUnlock = resolve; });
+      if (url === '/api/polls/p2/access') return Promise.resolve(jsonResponse({ organizer: true }));
+      if (url.startsWith('/api/polls?ids=')) return Promise.resolve(listFor(url, polls.p2));
+      return Promise.resolve(jsonResponse(polls[url.split('/').pop()!]));
+    }));
+    window.history.replaceState({}, '', '/?poll=p1');
+    render(h(App));
+
+    fireEvent.change(await screen.findByLabelText(/Are you the organizer/), { target: { value: 'code-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    window.history.pushState({}, '', '/?poll=p2');
+    fireEvent.popState(window);
+    const state = () => document.querySelector('[data-organizer-state]')?.getAttribute('data-organizer-state');
+    await waitFor(() => expect(state()).toBe('organizer'));
+
+    answerUnlock(jsonResponse({ organizer: true }));
+    await waitFor(() => expect(storedCodes().p1).toBe('code-1'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state()).toBe('organizer');
+    expect(screen.getByRole('heading', { name: 'Second' })).toBeTruthy();
+  });
+
   it('hides Re-open voting from visitors of a locked poll', async () => {
     const poll = makePoll({
       finalizedSlot: { date: '2026-10-01', startTime: '09:00', endTime: '09:30', confirmedBy: 'Ada', confirmedAt: '' },

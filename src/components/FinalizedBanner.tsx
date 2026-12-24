@@ -20,6 +20,7 @@ import {
 } from '../utils/calendar';
 import { ConfirmDialog } from './ConfirmDialog';
 import { COPIED_LABEL_MS } from '../utils/constants';
+import { pollShareUrl } from '../utils/links';
 
 // ─── Constants ───
 /** White pill on the green block: the block itself carries the colour. */
@@ -57,7 +58,7 @@ export const FinalizedBanner: React.FC<FinalizedBannerProps> = ({ poll, onResetF
 🗓️ ${dateHeading.full}
 ⏰ ${startTime} – ${endTime} (${poll.timezone})
 📍 ${poll.location || 'Online'}
-🔗 Meeting Details: ${window.location.href}`;
+🔗 Meeting Details: ${pollShareUrl(poll.id)}`;
 
     try {
       await navigator.clipboard.writeText(text);
@@ -163,18 +164,18 @@ export const FinalizedBanner: React.FC<FinalizedBannerProps> = ({ poll, onResetF
             {copied ? 'Copied' : ''}
           </span>
 
-{onResetFinalized && (
-          <button
-            id="reopen-poll-button"
-            type="button"
-            onClick={() => setConfirmReopen(true)}
-            disabled={isResetting}
-            aria-label="Re-open voting"
-            title="Re-open voting if plans changed"
-            className="p-2 rounded-full text-white hover:bg-white/15 transition-colors disabled:opacity-50"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
+          {onResetFinalized && (
+            <button
+              id="reopen-poll-button"
+              type="button"
+              onClick={() => setConfirmReopen(true)}
+              disabled={isResetting}
+              aria-label="Re-open voting"
+              title="Re-open voting if plans changed"
+              className="p-2 rounded-full text-white hover:bg-white/15 transition-colors disabled:opacity-50"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
           )}
         </div>
       </div>

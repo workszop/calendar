@@ -298,10 +298,10 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
               <button
                 id="filter-everyone-btn"
                 type="button"
-                aria-pressed={activeParticipantFilter === null}
+                aria-pressed={filteredParticipant === null}
                 onClick={() => onSelectParticipantFilter(null)}
                 className={`d-calendar-filter-button ${
-                  activeParticipantFilter === null ? 'd-calendar-filter-button--active' : ''
+                  filteredParticipant === null ? 'd-calendar-filter-button--active' : ''
                 }`}
               >
                 Everyone ({totalParticipants})

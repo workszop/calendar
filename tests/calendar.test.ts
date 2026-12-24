@@ -118,9 +118,28 @@ describe('iCalendar export', () => {
   });
 });
 
+// An organizer link that could not be checked yet keeps its code in the address bar.
+const exportLocation = {
+  origin: 'https://timesync.test',
+  pathname: '/',
+  href: 'https://timesync.test/?poll=poll_calendar#organizer=SECRET-CODE',
+};
+
 describe('calendar provider URLs', () => {
+  it('links to the poll without the organizer code from the address bar', () => {
+    vi.stubGlobal('window', { location: exportLocation });
+    try {
+      for (const url of [generateGoogleCalendarUrl(poll, slot), generateOutlookUrl(poll, slot)]) {
+        expect(decodeURIComponent(url)).toContain('https://timesync.test/?poll=poll_calendar');
+        expect(url).not.toContain('SECRET-CODE');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('normalizes 24:00 to next-day midnight for Outlook', () => {
-    vi.stubGlobal('window', { location: { href: 'https://timesync.test/poll' } });
+    vi.stubGlobal('window', { location: exportLocation });
     try {
       const url = new URL(generateOutlookUrl(poll, slot));
       expect(url.searchParams.get('startdt')).toBe('2026-10-01T23:30:00Z');
@@ -173,7 +192,7 @@ describe('zoned calendar exports', () => {
   });
 
   function exportsFor(timezone: string, exportSlot: FinalizedSlot) {
-    vi.stubGlobal('window', { location: { href: 'https://timesync.test/poll' } });
+    vi.stubGlobal('window', { location: exportLocation });
     try {
       const zoned = { ...poll, timezone };
       const ics = generateIcsContent(zoned, exportSlot);

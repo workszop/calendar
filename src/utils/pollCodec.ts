@@ -1,6 +1,5 @@
 import type { ParticipantResponse, Poll, SlotStatus } from '../types';
 import { hourToTimeStr } from './calendar';
-import { timeToMinutes } from './consensus';
 
 // ─── Availability codec ───
 // Availability is stored compactly, and sent compactly to clients that ask for
@@ -24,7 +23,12 @@ const NONE = '.';
 const SLOT_MINUTES = 15;
 const SLOTS_PER_DAY = (24 * 60) / SLOT_MINUTES;
 
-const KEY_RE = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/;
+/** "HH:mm" of every slot index, and back. A large poll converts over a million slots. */
+const SLOT_TIMES = Array.from({ length: SLOTS_PER_DAY }, (_, index) => hourToTimeStr((index * SLOT_MINUTES) / 60));
+const SLOT_INDEX = new Map(SLOT_TIMES.map((time, index) => [time, index]));
+
+/** Length of the "YYYY-MM-DD" part of an availability key. */
+const DATE_LENGTH = 10;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLOTS_RE = new RegExp(`^[${NONE}${Object.values(STATUS_CHAR).join('')}]{1,${SLOTS_PER_DAY}}$`);
 
@@ -37,14 +41,17 @@ type StoredParticipant = Omit<ParticipantResponse, 'availability'> & {
 function encodeAvailability(availability: Record<string, SlotStatus>): Record<string, string> | null {
   const days = new Map<string, string[]>();
   for (const [key, status] of Object.entries(availability)) {
-    const match = KEY_RE.exec(key);
     const char = STATUS_CHAR[status];
-    if (!match || !char) return null;
-    const minutes = timeToMinutes(match[2]);
-    if (minutes % SLOT_MINUTES !== 0 || minutes >= 24 * 60) return null;
-    const day = days.get(match[1]) ?? [];
-    day[minutes / SLOT_MINUTES] = char;
-    days.set(match[1], day);
+    const index = SLOT_INDEX.get(key.slice(DATE_LENGTH + 1));
+    if (!char || index === undefined || key[DATE_LENGTH] !== 'T') return null;
+    const date = key.slice(0, DATE_LENGTH);
+    let day = days.get(date);
+    if (!day) {
+      if (!DATE_RE.test(date)) return null;
+      day = [];
+      days.set(date, day);
+    }
+    day[index] = char;
   }
   const slots: Record<string, string> = {};
   for (const date of [...days.keys()].sort()) {
@@ -64,7 +71,7 @@ function decodeSlots(slots: unknown): Record<string, SlotStatus> {
     }
     for (let index = 0; index < day.length; index += 1) {
       if (day[index] === NONE) continue;
-      availability[`${date}T${hourToTimeStr((index * SLOT_MINUTES) / 60)}`] = CHAR_STATUS[day[index]];
+      availability[`${date}T${SLOT_TIMES[index]}`] = CHAR_STATUS[day[index]];
     }
   }
   return availability;

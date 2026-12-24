@@ -80,6 +80,19 @@ describe('poll API', () => {
     expect((await api('POST', '/api/polls', { title: 'x', dates: [] })).status).toBe(400);
   });
 
+  it('answers 400 for dates and times that cannot be turned into a string', async () => {
+    const odd = { toString: 1, valueOf: 1 };
+    const badDate = await api('POST', '/api/polls', { title: 'x', dates: [odd] });
+    expect(badDate.status).toBe(400);
+    expect(badDate.json.error).toContain('Invalid date');
+    const badTime = await api('POST', '/api/polls', {
+      title: 'x', dates: ['2026-10-01'], proposedSlots: { '2026-10-01': [odd] },
+    });
+    expect(badTime.status).toBe(400);
+    const long = await api('POST', '/api/polls', { title: 'x', dates: ['9'.repeat(5000)] });
+    expect(long.json.error.length).toBeLessThan(200);
+  });
+
   it('walks the full lifecycle: create → respond → finalize → reset → remove', async () => {
     const created = await api('POST', '/api/polls', {
       title: '  Team sync ',

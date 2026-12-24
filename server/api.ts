@@ -68,6 +68,15 @@ function isCalendarDate(value: unknown): value is string {
 }
 
 /**
+ * A rejected value as shown in an error message. String() would throw on a JSON
+ * object with its own `toString`, and an unbounded echo could be as large as the body.
+ */
+function describeValue(value: unknown): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
+  return text.length > 60 ? `${text.slice(0, 60)}...` : text;
+}
+
+/**
  * Candidate dates from a request: each a real calendar day, deduplicated and
  * sorted, at most MAX_POLL_DATES of them, none in the past or over a year ahead.
  */
@@ -77,7 +86,7 @@ function parseCandidateDates(
 ): { ok: true; value: string[] } | { ok: false; error: string } {
   const badDate = raw.find((d) => !isCalendarDate(d));
   if (badDate !== undefined) {
-    return { ok: false, error: `Invalid date "${String(badDate)}" - expected YYYY-MM-DD.` };
+    return { ok: false, error: `Invalid date "${describeValue(badDate)}" - expected YYYY-MM-DD.` };
   }
   const dates = [...new Set(raw as string[])].sort();
   if (dates.length > MAX_POLL_DATES) {
@@ -200,7 +209,7 @@ function parseProposedSlots(input: unknown, dates: string[], slotInterval: numbe
     if (bad !== undefined) {
       return {
         ok: false,
-        error: `proposedSlots for ${date} has "${String(bad)}"; use HH:mm starts every ${slotInterval} minutes.`,
+        error: `proposedSlots for ${date} has "${describeValue(bad)}"; use HH:mm starts every ${slotInterval} minutes.`,
       };
     }
     value[date] = [...new Set(times as string[])].sort();
@@ -303,6 +312,8 @@ function isRateLimiter(value: ApiOptions["rateLimit"]): value is RateLimiter {
 /** Builds the JSON API. A string keeps the original file-backed API; a PollStore enables cloud storage. */
 export function createApi(source: string | PollStore, options: ApiOptions = {}) {
   const app = express();
+  // Flat query strings are all the API reads; nested parsing would only add attack surface.
+  app.set("query parser", "simple");
   app.use("/api", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();

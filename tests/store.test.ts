@@ -247,6 +247,23 @@ describe.each(stores)("%s poll store contract", (_name, make) => {
 // ─── File store specifics ───
 
 describe("file poll store", () => {
+  it("writes every poll with its latest content after updates, creates and deletes", async () => {
+    const filePath = tempFile();
+    const store = createFilePollStore(filePath);
+    for (const id of ["poll_a", "poll_b", "poll_c"]) await store.create(makePoll(id));
+    await store.update("poll_b", (draft) => addParticipant(draft, "Ann"));
+    // The caller keeps the draft; changing it later must not reach the store.
+    const kept = await store.update("poll_b", (draft) => { draft.title = "Second"; return draft; });
+    kept!.title = "Leaked";
+    await store.delete("poll_a");
+    await store.update("poll_c", (draft) => { draft.title = "Third"; return true; });
+
+    const reopened = createFilePollStore(filePath);
+    expect((await reopened.listIds()).sort()).toEqual(["poll_b", "poll_c"]);
+    expect(await reopened.get("poll_b")).toMatchObject({ title: "Second", participants: [{ name: "Ann" }] });
+    expect((await reopened.get("poll_c"))?.title).toBe("Third");
+  });
+
   it("keeps the single JSON array file format and skips writes that change nothing", async () => {
     const filePath = tempFile();
     const store = createFilePollStore(filePath);

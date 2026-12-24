@@ -103,9 +103,18 @@ export function timeToMinutes(timeStr: string): number {
  * cross that date's availability window.
  */
 export function getMeetingWindow(poll: PollSlotConfig, date: string, startTime: string): MeetingWindow | null {
+  return windowInDay(poll, getDayHours(poll, date), generateDaySlots(poll, date), startTime);
+}
+
+/** getMeetingWindow over a day already resolved, for callers that try every start of it. */
+function windowInDay(
+  poll: PollSlotConfig,
+  { startHour, endHour }: DayHours,
+  daySlots: string[],
+  startTime: string
+): MeetingWindow | null {
   const duration = poll.durationMinutes || 30;
   const interval = poll.slotInterval || 30;
-  const { startHour, endHour } = getDayHours(poll, date);
   const startMinutes = timeToMinutes(startTime);
   const endMinutes = startMinutes + duration;
 
@@ -120,7 +129,6 @@ export function getMeetingWindow(poll: PollSlotConfig, date: string, startTime: 
     return null;
   }
 
-  const daySlots = generateDaySlots(poll, date);
   const startIndex = daySlots.indexOf(startTime);
   if (startIndex < 0) return null;
 
@@ -147,9 +155,11 @@ export function getMeetingWindow(poll: PollSlotConfig, date: string, startTime: 
  * server applies on create and add-dates.
  */
 export function findDateWithoutMeetingFit(poll: PollSlotConfig, dates: string[]): string | undefined {
-  return dates.find(
-    (date) => !generateDaySlots(poll, date).some((startTime) => getMeetingWindow(poll, date, startTime))
-  );
+  return dates.find((date) => {
+    const hours = getDayHours(poll, date);
+    const daySlots = generateDaySlots(poll, date);
+    return !daySlots.some((startTime) => windowInDay(poll, hours, daySlots, startTime));
+  });
 }
 
 // ─── Attendance ───
@@ -258,43 +268,58 @@ export function analyzeWindow(poll: Poll, date: string, timeStr: string, slotTim
 
 // Evaluate multi-slot windows for meeting duration
 export function findBestMeetingWindows(poll: Poll): MeetingWindowOption[] {
-  const totalParticipants = poll.participants.length;
-
+  const { participants } = poll;
+  const totalParticipants = participants.length;
   const options: MeetingWindowOption[] = [];
 
   for (const date of poll.dates) {
-    const timeSlots = generateDaySlots(poll, date);
-    for (const startTime of timeSlots) {
-      const window = getMeetingWindow(poll, date, startTime);
-      if (!window) continue;
-      const windowSlots = window.slotTimes;
-      const endTime = window.endTime;
-      const displayRange = `${formatTimeSlot(startTime)} – ${formatTimeSlot(endTime)}`;
+    const hours = getDayHours(poll, date);
+    const daySlots = generateDaySlots(poll, date);
+    // Neighbouring windows share most slots, so every answer is looked up once per
+    // day. Scores rank like getWindowAttendance: a window is worth its worst slot.
+    const keys = daySlots.map((time) => slotKey(date, time));
+    const scores = participants.map(({ availability }) => keys.map((key) => ATTENDANCE_SCORE[availability[key]] ?? 0));
 
-      // Evaluate each participant across all slots in this window
-      const attendance = summarizeWindowAttendance(poll, date, windowSlots);
-      const availableAttendees = attendance.availableNames;
+    daySlots.forEach((startTime, startIndex) => {
+      const window = windowInDay(poll, hours, daySlots, startTime);
+      if (!window) return;
+      const endIndex = startIndex + window.slotTimes.length;
+
+      const availableAttendees: string[] = [];
+      const preferredAttendees: string[] = [];
+      const ifNeededAttendees: string[] = [];
+      const unavailableAttendees: string[] = [];
+      let score = 0;
+      participants.forEach(({ name }, index) => {
+        const own = scores[index];
+        let worst = ATTENDANCE_SCORE.preferred;
+        for (let slot = startIndex; slot < endIndex && worst > 0; slot += 1) {
+          if (own[slot] < worst) worst = own[slot];
+        }
+        score += worst;
+        if (worst >= ATTENDANCE_SCORE.available) availableAttendees.push(name);
+        if (worst === ATTENDANCE_SCORE.preferred) preferredAttendees.push(name);
+        else if (worst === ATTENDANCE_SCORE.if_needed) ifNeededAttendees.push(name);
+        else if (worst === ATTENDANCE_SCORE.unavailable) unavailableAttendees.push(name);
+      });
 
       const availableCount = availableAttendees.length;
-      const percentage = totalParticipants > 0 ? Math.round((availableCount / totalParticipants) * 100) : 0;
-      const allAvailable = totalParticipants > 0 && availableCount === totalParticipants;
-
       options.push({
         date,
         startTime,
-        endTime,
-        displayRange,
+        endTime: window.endTime,
+        displayRange: `${formatTimeSlot(startTime)} – ${formatTimeSlot(window.endTime)}`,
         availableCount,
         totalParticipants,
-        percentage,
-        allAvailable,
-        score: attendance.score,
+        percentage: totalParticipants > 0 ? Math.round((availableCount / totalParticipants) * 100) : 0,
+        allAvailable: totalParticipants > 0 && availableCount === totalParticipants,
+        score,
         availableAttendees,
-        preferredAttendees: attendance.preferredNames,
-        ifNeededAttendees: attendance.ifNeededNames,
-        unavailableAttendees: attendance.unavailableNames,
+        preferredAttendees,
+        ifNeededAttendees,
+        unavailableAttendees,
       });
-    }
+    });
   }
 
   // Sort: most attendees first (the count, not the rounded percentage, so
